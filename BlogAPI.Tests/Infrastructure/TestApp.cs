@@ -132,13 +132,39 @@ public sealed class TestApp : IDisposable
         return image;
     }
 
-    /// <summary>A fake upload. <paramref name="length"/> is what the validators see as the size.</summary>
-    public static IFormFile FakeFile(string fileName = "photo.png", string contentType = "image/png", long length = 1024)
-        => new FormFile(new MemoryStream(new byte[Math.Min(length, 16)]), 0, length, "Photo", fileName)
+    /// <summary>
+    /// A fake upload. <paramref name="length"/> is what the validators see as the size; the content starts with the
+    /// real file signature of the extension (so it passes the content check) unless <paramref name="content"/> is given.
+    /// </summary>
+    public static IFormFile FakeFile(string fileName = "photo.png", string contentType = "image/png", long length = 1024, byte[]? content = null)
+        => new FormFile(new MemoryStream(content ?? SignatureFor(fileName)), 0, length, "Photo", fileName)
         {
             Headers = new HeaderDictionary(),
             ContentType = contentType
         };
+
+    /// <summary>The first bytes of a real jpg / png / webp file; anything else gets non-image bytes.</summary>
+    public static byte[] SignatureFor(string fileNameOrExtension)
+    {
+        var bytes = new byte[32];
+        switch (Path.GetExtension(fileNameOrExtension).ToLowerInvariant())
+        {
+            case ".jpg" or ".jpeg":
+                new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }.CopyTo(bytes, 0);
+                break;
+            case ".png":
+                new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }.CopyTo(bytes, 0);
+                break;
+            case ".webp":
+                "RIFF"u8.CopyTo(bytes);
+                "WEBP"u8.CopyTo(bytes.AsSpan(8));
+                break;
+            default:
+                "not an image"u8.CopyTo(bytes);
+                break;
+        }
+        return bytes;
+    }
 
     public void Dispose()
     {

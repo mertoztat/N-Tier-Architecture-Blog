@@ -22,8 +22,8 @@ public class ImageFileValidatorTests
     [InlineData("a.JPEG", "image/jpeg")]
     [InlineData("a.png", "image/png")]
     [InlineData("a.webp", "image/webp")]
-    public void AllowedImages_AreValid(string name, string contentType)
-        => _validator.TestValidate(TestApp.FakeFile(name, contentType)).ShouldNotHaveAnyValidationErrors();
+    public async Task AllowedImages_AreValid(string name, string contentType)
+        => (await _validator.TestValidateAsync(TestApp.FakeFile(name, contentType))).ShouldNotHaveAnyValidationErrors();
 
     [Theory]
     [InlineData("a.gif")]
@@ -31,22 +31,70 @@ public class ImageFileValidatorTests
     [InlineData("a.exe")]
     [InlineData("noextension")]
     [InlineData("a.png.exe")]
-    public void OtherExtensions_AreRejected(string name)
-        => _validator.TestValidate(TestApp.FakeFile(name, "image/png")).ShouldHaveValidationErrorFor(f => f.FileName);
+    public async Task OtherExtensions_AreRejected(string name)
+        => (await _validator.TestValidateAsync(TestApp.FakeFile(name, "image/png"))).ShouldHaveValidationErrorFor(f => f.FileName);
 
     [Fact]
-    public void OtherContentTypes_AreRejected()
-        => _validator.TestValidate(TestApp.FakeFile("a.png", "application/pdf")).ShouldHaveValidationErrorFor(f => f.ContentType);
+    public async Task OtherContentTypes_AreRejected()
+        => (await _validator.TestValidateAsync(TestApp.FakeFile("a.png", "application/pdf"))).ShouldHaveValidationErrorFor(f => f.ContentType);
 
-    [Fact]
-    public void EmptyFile_IsRejected()
-        => _validator.TestValidate(TestApp.FakeFile(length: 0)).ShouldHaveValidationErrorFor(f => f.Length);
+    // ---- content check (magic bytes): the extension and Content-Type come from the client and can lie ----
 
-    [Fact]
-    public void FiveMegabytes_IsTheLimit()
+    [Theory]
+    [InlineData("a.jpg")]
+    [InlineData("a.jpeg")]
+    [InlineData("a.png")]
+    [InlineData("a.webp")]
+    public async Task RealFileSignatures_AreAccepted(string name)
+        => (await _validator.TestValidateAsync(TestApp.FakeFile(name, "image/png", content: TestApp.SignatureFor(name)))).ShouldNotHaveAnyValidationErrors();
+
+    [Theory]
+    [InlineData("a.png", ".jpg")]  // a jpeg renamed to .png
+    [InlineData("a.jpg", ".png")]  // a png renamed to .jpg
+    [InlineData("a.webp", ".png")]
+    [InlineData("a.png", ".webp")]
+    [InlineData("a.png", ".txt")]  // not an image at all
+    public async Task ContentThatDoesNotMatchTheExtension_IsRejected(string name, string actualExtension)
     {
-        _validator.TestValidate(TestApp.FakeFile(length: 5 * 1024 * 1024)).ShouldNotHaveAnyValidationErrors();
-        _validator.TestValidate(TestApp.FakeFile(length: 5 * 1024 * 1024 + 1)).ShouldHaveValidationErrorFor(f => f.Length)
+        var file = TestApp.FakeFile(name, "image/png", content: TestApp.SignatureFor(actualExtension));
+
+        var result = await _validator.TestValidateAsync(file);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(e => e.ErrorMessage == "Dosya içeriği seçilen görsel türüyle uyuşmuyor.");
+    }
+
+    [Fact]
+    public async Task AScriptRenamedToPng_IsRejected()
+    {
+        var file = TestApp.FakeFile("evil.png", "image/png", content: "<script>alert(1)</script>"u8.ToArray());
+
+        (await _validator.TestValidateAsync(file)).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ARiffFileThatIsNotWebp_IsRejected()
+    {
+        var wav = new byte[32];
+        "RIFF"u8.CopyTo(wav);
+        "WAVE"u8.CopyTo(wav.AsSpan(8));
+
+        (await _validator.TestValidateAsync(TestApp.FakeFile("a.webp", "image/webp", content: wav))).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ATooShortFile_IsRejectedWithoutCrashing()
+        => (await _validator.TestValidateAsync(TestApp.FakeFile("a.png", "image/png", content: new byte[] { 0x89, 0x50 }))).IsValid.Should().BeFalse();
+
+    [Fact]
+    public async Task EmptyFile_IsRejected()
+        => (await _validator.TestValidateAsync(TestApp.FakeFile(length: 0))).ShouldHaveValidationErrorFor(f => f.Length);
+
+    [Fact]
+    public async Task FiveMegabytes_IsTheLimit()
+    {
+        (await _validator.TestValidateAsync(TestApp.FakeFile(length: 5 * 1024 * 1024))).ShouldNotHaveAnyValidationErrors();
+        (await _validator.TestValidateAsync(TestApp.FakeFile(length: 5 * 1024 * 1024 + 1))).ShouldHaveValidationErrorFor(f => f.Length)
             .WithErrorMessage("Görsel boyutu en fazla 5 MB olabilir.");
     }
 }
@@ -54,40 +102,40 @@ public class ImageFileValidatorTests
 public class ArticleValidatorTests
 {
     [Fact]
-    public void Add_WithoutAPhoto_IsValid()
-        => new ArticleAddDtoValidator().TestValidate(new ArticleAddDto { Title = "T", Content = "C", CategoryId = Guid.NewGuid() })
+    public async Task Add_WithoutAPhoto_IsValid()
+        => (await new ArticleAddDtoValidator().TestValidateAsync(new ArticleAddDto { Title = "T", Content = "C", CategoryId = Guid.NewGuid() }))
             .ShouldNotHaveAnyValidationErrors();
 
     [Fact]
-    public void Add_RequiresTitleContentAndCategory_AndLimitsTheTitle()
+    public async Task Add_RequiresTitleContentAndCategory_AndLimitsTheTitle()
     {
         var validator = new ArticleAddDtoValidator();
 
-        var result = validator.TestValidate(new ArticleAddDto());
+        var result = await validator.TestValidateAsync(new ArticleAddDto());
         result.ShouldHaveValidationErrorFor(x => x.Title);
         result.ShouldHaveValidationErrorFor(x => x.Content);
         result.ShouldHaveValidationErrorFor(x => x.CategoryId);
 
-        validator.TestValidate(new ArticleAddDto { Title = new string('a', 201), Content = "C", CategoryId = Guid.NewGuid() })
+        (await validator.TestValidateAsync(new ArticleAddDto { Title = new string('a', 201), Content = "C", CategoryId = Guid.NewGuid() }))
             .ShouldHaveValidationErrorFor(x => x.Title);
     }
 
     [Fact]
-    public void Add_ChecksThePhotoWhenOneIsSent()
-        => new ArticleAddDtoValidator()
-            .TestValidate(new ArticleAddDto { Title = "T", Content = "C", CategoryId = Guid.NewGuid(), Photo = TestApp.FakeFile("a.gif", "image/gif") })
+    public async Task Add_ChecksThePhotoWhenOneIsSent()
+        => (await new ArticleAddDtoValidator()
+            .TestValidateAsync(new ArticleAddDto { Title = "T", Content = "C", CategoryId = Guid.NewGuid(), Photo = TestApp.FakeFile("a.gif", "image/gif") }))
             .IsValid.Should().BeFalse();
 
     [Fact]
-    public void Update_PhotoIsOptionalButChecked()
+    public async Task Update_PhotoIsOptionalButChecked()
     {
         var validator = new ArticleUpdateDtoValidator();
         var valid = new ArticleUpdateDto { Title = "T", Content = "C", CategoryId = Guid.NewGuid() };
 
-        validator.TestValidate(valid).ShouldNotHaveAnyValidationErrors();
+        (await validator.TestValidateAsync(valid)).ShouldNotHaveAnyValidationErrors();
 
         valid.Photo = TestApp.FakeFile("a.exe", "application/octet-stream");
-        validator.TestValidate(valid).IsValid.Should().BeFalse();
+        (await validator.TestValidateAsync(valid)).IsValid.Should().BeFalse();
     }
 
     [Theory]
@@ -199,12 +247,13 @@ public class ProfileValidatorTests
     }
 
     [Fact]
-    public void Photo_IsRequiredAndChecked()
+    public async Task Photo_IsRequiredAndChecked()
     {
         var validator = new ProfilePhotoDtoValidator();
 
-        validator.TestValidate(new ProfilePhotoDto { Photo = null }).ShouldHaveValidationErrorFor(x => x.Photo);
-        validator.TestValidate(new ProfilePhotoDto { Photo = TestApp.FakeFile("a.gif", "image/gif") }).IsValid.Should().BeFalse();
-        validator.TestValidate(new ProfilePhotoDto { Photo = TestApp.FakeFile() }).ShouldNotHaveAnyValidationErrors();
+        (await validator.TestValidateAsync(new ProfilePhotoDto { Photo = null })).ShouldHaveValidationErrorFor(x => x.Photo);
+        (await validator.TestValidateAsync(new ProfilePhotoDto { Photo = TestApp.FakeFile("a.gif", "image/gif") })).IsValid.Should().BeFalse();
+        (await validator.TestValidateAsync(new ProfilePhotoDto { Photo = TestApp.FakeFile("a.png", "image/png", content: "<html>"u8.ToArray()) })).IsValid.Should().BeFalse();
+        (await validator.TestValidateAsync(new ProfilePhotoDto { Photo = TestApp.FakeFile() })).ShouldNotHaveAnyValidationErrors();
     }
 }
