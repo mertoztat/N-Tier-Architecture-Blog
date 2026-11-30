@@ -3,6 +3,7 @@ using BlogAPI.Core.Exceptions;
 using BlogAPI.Core.Services;
 using BlogAPI.Data.UnitOfWorks;
 using BlogAPI.Entity.Dtos.Articles;
+using BlogAPI.Entity.Dtos.Common;
 using BlogAPI.Entity.Entities;
 using BlogAPI.Entity.Enums;
 using BlogAPI.Service.Helpers.Images;
@@ -29,11 +30,22 @@ public class ArticleService : IArticleService
         _imageHelper = imageHelper;
     }
 
-    public async Task<List<ArticleDto>> GetAllArticlesWithCategoryAsync()
+    public async Task<PagedResultDto<ArticleDto>> GetArticlesAsync(ArticleQueryDto query)
     {
-        var articles = await _unitOfWork.GetRepository<Article>().GetAllAsync(x => !x.IsDeleted, x => x.Category, x => x.Image!);
-        var articlesDto = _mapper.Map<List<ArticleDto>>(articles);
-        return articlesDto;
+        var search = query.Search?.Trim();
+        var hasSearch = !string.IsNullOrEmpty(search);
+
+        var (articles, totalCount) = await _unitOfWork.GetRepository<Article>().GetPagedAsync(
+            x => !x.IsDeleted
+                 && (query.CategoryId == null || x.CategoryId == query.CategoryId)
+                 && (!hasSearch || x.Title.Contains(search!)),
+            // Newest first; Id keeps the order stable when two articles share a timestamp.
+            q => q.OrderByDescending(x => x.CreatedDate).ThenBy(x => x.Id),
+            query.Page,
+            query.PageSize,
+            x => x.Category, x => x.Image!);
+
+        return PagedResultDto<ArticleDto>.Create(_mapper.Map<List<ArticleDto>>(articles), totalCount, query);
     }
 
     public async Task<ArticleDto> GetArticleByIdAsync(Guid id)

@@ -29,6 +29,26 @@ public class Repository<T> : IRepository<T> where T : class, IEntityBase
         return await query.ToListAsync();
     }
 
+    public async Task<(List<T> Items, int TotalCount)> GetPagedAsync(Expression<Func<T, bool>>? predicate,
+        Func<IQueryable<T>, IOrderedQueryable<T>> orderBy, int page, int pageSize,
+        params Expression<Func<T, object>>[] includeProperties)
+    {
+        IQueryable<T> query = ApplyIncludes(Table.AsNoTracking(), includeProperties);
+
+        if (predicate != null)
+        {
+            query = query.Where(predicate);
+        }
+
+        var totalCount = await query.CountAsync();
+        var items = await orderBy(query)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync();
+
+        return (items, totalCount);
+    }
+
     public Task<T?> GetAsync(Expression<Func<T, bool>> predicate, params Expression<Func<T, object>>[] includeProperties)
     {
         return ApplyIncludes(Table, includeProperties).FirstOrDefaultAsync(predicate);

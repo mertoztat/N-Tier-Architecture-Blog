@@ -20,9 +20,9 @@ public class ArticlesController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll()
+    public async Task<IActionResult> GetAll([FromQuery] ArticleQueryDto query)
     {
-        var articles = await _articleService.GetAllArticlesWithCategoryAsync();
+        var articles = await _articleService.GetArticlesAsync(query);
         return Ok(articles);
     }
 

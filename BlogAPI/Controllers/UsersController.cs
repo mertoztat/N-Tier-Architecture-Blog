@@ -20,9 +20,9 @@ public class UsersController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll()
+    public async Task<IActionResult> GetAll([FromQuery] UserQueryDto query)
     {
-        var users = await _userService.GetAllUsersAsync();
+        var users = await _userService.GetUsersAsync(query);
         return Ok(users);
     }
 

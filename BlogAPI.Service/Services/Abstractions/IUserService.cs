@@ -1,3 +1,4 @@
+using BlogAPI.Entity.Dtos.Common;
 using BlogAPI.Entity.Dtos.Users;
 
 namespace BlogAPI.Service.Services.Abstractions;
@@ -8,7 +9,8 @@ namespace BlogAPI.Service.Services.Abstractions;
 /// </summary>
 public interface IUserService
 {
-    Task<List<UserDto>> GetAllUsersAsync();
+    /// <summary>Ordered by name; filter: part of the first name, last name or e-mail; paged.</summary>
+    Task<PagedResultDto<UserDto>> GetUsersAsync(UserQueryDto query);
 
     /// <summary>Superadmin may assign any role; Admin may only create plain "User" accounts.</summary>
     Task<UserDto> CreateUserAsync(UserAddDto dto);

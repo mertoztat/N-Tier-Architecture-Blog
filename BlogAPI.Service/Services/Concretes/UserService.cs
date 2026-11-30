@@ -2,6 +2,7 @@ using BlogAPI.Core.Constants;
 using BlogAPI.Core.Exceptions;
 using BlogAPI.Core.Services;
 using BlogAPI.Data.UnitOfWorks;
+using BlogAPI.Entity.Dtos.Common;
 using BlogAPI.Entity.Dtos.Users;
 using BlogAPI.Entity.Entities;
 using BlogAPI.Service.Services.Abstractions;
@@ -29,31 +30,33 @@ public class UserService : IUserService
         _currentUser = currentUser;
     }
 
-    public async Task<List<UserDto>> GetAllUsersAsync()
+    public async Task<PagedResultDto<UserDto>> GetUsersAsync(UserQueryDto query)
     {
-        var users = await _userManager.Users
-            .AsNoTracking()
-            .OrderBy(u => u.FirstName).ThenBy(u => u.LastName)
-            .ToListAsync();
+        var users = _userManager.Users.AsNoTracking();
 
-        // One query per role (3) instead of one per user.
-        var rolesByUser = new Dictionary<Guid, List<string>>();
-        var roleNames = await _roleManager.Roles.Select(r => r.Name!).ToListAsync();
-        foreach (var roleName in roleNames)
+        var search = query.Search?.Trim();
+        if (!string.IsNullOrEmpty(search))
         {
-            foreach (var member in await _userManager.GetUsersInRoleAsync(roleName))
-            {
-                if (!rolesByUser.TryGetValue(member.Id, out var list))
-                {
-                    rolesByUser[member.Id] = list = new List<string>();
-                }
-                list.Add(roleName);
-            }
+            users = users.Where(u => u.FirstName.Contains(search)
+                                     || u.LastName.Contains(search)
+                                     || u.Email!.Contains(search));
         }
 
-        return users
-            .Select(u => ToDto(u, rolesByUser.TryGetValue(u.Id, out var roles) ? roles : new List<string>()))
-            .ToList();
+        var totalCount = await users.CountAsync();
+        var page = await users
+            .OrderBy(u => u.FirstName).ThenBy(u => u.LastName).ThenBy(u => u.Id)
+            .Skip((query.Page - 1) * query.PageSize)
+            .Take(query.PageSize)
+            .ToListAsync();
+
+        // Roles only for the users on this page (at most MaxPageSize small queries).
+        var items = new List<UserDto>(page.Count);
+        foreach (var user in page)
+        {
+            items.Add(ToDto(user, await _userManager.GetRolesAsync(user)));
+        }
+
+        return PagedResultDto<UserDto>.Create(items, totalCount, query);
     }
 
     public async Task<UserDto> CreateUserAsync(UserAddDto dto)

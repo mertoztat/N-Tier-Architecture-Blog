@@ -1,4 +1,5 @@
 using BlogAPI.Entity.Dtos.Articles;
+using BlogAPI.Entity.Dtos.Common;
 
 namespace BlogAPI.Service.Services.Abstractions;
 
@@ -8,7 +9,8 @@ namespace BlogAPI.Service.Services.Abstractions;
 /// </summary>
 public interface IArticleService
 {
-    Task<List<ArticleDto>> GetAllArticlesWithCategoryAsync();
+    /// <summary>Newest first. Filters: category and part of the title; paged.</summary>
+    Task<PagedResultDto<ArticleDto>> GetArticlesAsync(ArticleQueryDto query);
     /// <summary>Returns one article and counts the view (ViewCount + 1). Throws NotFoundException if it does not exist.</summary>
     Task<ArticleDto> GetArticleByIdAsync(Guid id);
     Task<ArticleDto> CreateArticleAsync(ArticleAddDto dto);
