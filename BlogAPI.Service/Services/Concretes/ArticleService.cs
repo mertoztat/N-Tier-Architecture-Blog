@@ -15,7 +15,6 @@ public class ArticleService : IArticleService
 {
     private const string AdminRole = "Admin";
     private const string SuperadminRole = "Superadmin";
-    private const string ArticleImagesFolder = "article-images";
 
     private readonly IUnitOfWork _unitOfWork;
     private readonly IMapper _mapper;
@@ -84,7 +83,7 @@ public class ArticleService : IArticleService
         string? uploadedFile = null;
         if (dto.Photo is { Length: > 0 })
         {
-            var upload = await _imageHelper.UploadImage(dto.Title, dto.Photo, ImageType.Post, ArticleImagesFolder);
+            var upload = await _imageHelper.UploadImage(dto.Title, dto.Photo, ImageType.Post, ImageFolders.Articles);
             uploadedFile = upload.FullName;
 
             // Setting the navigation lets EF insert the Image and fill Article.ImageId in the same SaveChanges.
@@ -148,7 +147,7 @@ public class ArticleService : IArticleService
 
         if (dto.Photo is { Length: > 0 })
         {
-            var upload = await _imageHelper.UploadImage(title, dto.Photo, ImageType.Post, ArticleImagesFolder);
+            var upload = await _imageHelper.UploadImage(title, dto.Photo, ImageType.Post, ImageFolders.Articles);
             newFile = upload.FullName;
 
             article.Image = new Image
@@ -161,7 +160,7 @@ public class ArticleService : IArticleService
 
             // Retire the old image only if this was an uploaded article image that no other article uses.
             // (Seed images and shared images are left alone.)
-            if (oldImage is not null && oldImage.FileName.StartsWith(ArticleImagesFolder + "/", StringComparison.Ordinal))
+            if (oldImage is not null && oldImage.FileName.StartsWith(ImageFolders.Articles + "/", StringComparison.Ordinal))
             {
                 var usedElsewhere = await repository.AnyAsync(x => x.Id != article.Id && x.ImageId == oldImage.Id);
                 if (!usedElsewhere)

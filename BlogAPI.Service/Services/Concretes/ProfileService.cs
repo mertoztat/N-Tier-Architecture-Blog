@@ -13,8 +13,6 @@ namespace BlogAPI.Service.Services.Concretes;
 
 public class ProfileService : IProfileService
 {
-    private const string UserImagesFolder = "users-images";
-
     private readonly UserManager<AppUser> _userManager;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
@@ -68,7 +66,7 @@ public class ProfileService : IProfileService
         var photo = dto.Photo ?? throw new BadRequestException("Bir fotoğraf seçmelisiniz.");
         var user = await GetCurrentUserAsync();
 
-        var upload = await _imageHelper.UploadImage(user.Id.ToString("N"), photo, ImageType.User, UserImagesFolder);
+        var upload = await _imageHelper.UploadImage(user.Id.ToString("N"), photo, ImageType.User, ImageFolders.Users);
 
         var imageRepository = _unitOfWork.GetRepository<Image>();
         var oldImage = await GetOwnedImageAsync(user);
@@ -161,7 +159,7 @@ public class ProfileService : IProfileService
     /// </summary>
     private async Task<string?> RetireImageAsync(Guid userId, Image? oldImage)
     {
-        if (oldImage is null || !oldImage.FileName.StartsWith(UserImagesFolder + "/", StringComparison.Ordinal))
+        if (oldImage is null || !oldImage.FileName.StartsWith(ImageFolders.Users + "/", StringComparison.Ordinal))
         {
             return null;
         }

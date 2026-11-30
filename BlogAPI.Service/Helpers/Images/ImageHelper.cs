@@ -1,3 +1,4 @@
+using System.Text;
 using BlogAPI.Entity.Dtos.Images;
 using BlogAPI.Entity.Enums;
 using Microsoft.AspNetCore.Hosting;
@@ -7,109 +8,79 @@ namespace BlogAPI.Service.Helpers.Images;
 
 public class ImageHelper : IImageHelper
 {
+    private const string ImagesFolder = "images";
+    private const string FallbackName = "image";
+    private const int MaxNameLength = 50;
 
-    private readonly IWebHostEnvironment _env;
-    private readonly string _wwwroot;
-    private const string imgFolder = "images";
-    private const string articleImagesFolder = "article-images";
-    private const string articleUsersFolder = "users-images";
-    
-
-    public ImageHelper(IWebHostEnvironment webHostEnvironment)
+    private static readonly Dictionary<char, char> TurkishToAscii = new()
     {
-        _env = webHostEnvironment;
-        _wwwroot = _env.WebRootPath;
+        ['İ'] = 'I', ['ı'] = 'i', ['Ğ'] = 'G', ['ğ'] = 'g', ['Ü'] = 'U', ['ü'] = 'u',
+        ['Ş'] = 'S', ['ş'] = 's', ['Ö'] = 'O', ['ö'] = 'o', ['Ç'] = 'C', ['ç'] = 'c'
+    };
+
+    // Absolute path of wwwroot/images; every file this class touches must stay inside it.
+    private readonly string _imagesRoot;
+
+    public ImageHelper(IWebHostEnvironment environment)
+    {
+        // WebRootPath is null when the wwwroot folder does not exist yet.
+        var webRoot = environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot");
+        _imagesRoot = Path.GetFullPath(Path.Combine(webRoot, ImagesFolder));
     }
-    
-    private string ReplaceInvalidChars(string fileName)
+
+    public async Task<ImageUploadedDto> UploadImage(string name, IFormFile imageFile, ImageType imageType, string? folderName = null)
     {
-        return fileName.Replace("İ", "I")
-            .Replace("ı", "i")
-            .Replace("Ğ", "G")
-            .Replace("ğ", "g")
-            .Replace("Ü", "U")
-            .Replace("ü", "u")
-            .Replace("ş", "s")
-            .Replace("Ş", "S")
-            .Replace("Ö", "O")
-            .Replace("ö", "o")
-            .Replace("Ç", "C")
-            .Replace("ç", "c")
-            .Replace("é", "")
-            .Replace("!", "")
-            .Replace("'", "")
-            .Replace("^", "")
-            .Replace("+", "")
-            .Replace("%", "")
-            .Replace("/", "")
-            .Replace("(", "")
-            .Replace(")", "")
-            .Replace("=", "")
-            .Replace("?", "")
-            .Replace("_", "")
-            .Replace("*", "")
-            .Replace("æ", "")
-            .Replace("ß", "")
-            .Replace("@", "")
-            .Replace("€", "")
-            .Replace("<", "")
-            .Replace(">", "")
-            .Replace("#", "")
-            .Replace("$", "")
-            .Replace("½", "")
-            .Replace("{", "")
-            .Replace("[", "")
-            .Replace("]", "")
-            .Replace("}", "")
-            .Replace(@"\", "")
-            .Replace("|", "")
-            .Replace("~", "")
-            .Replace("¨", "")
-            .Replace(",", "")
-            .Replace(";", "")
-            .Replace("`", "")
-            .Replace(".", "")
-            .Replace(":", "")
-            .Replace(" ", "");
-    }
-    
-    
-    public async Task<ImageUploadedDto>  UploadImage(string name, IFormFile imageFile,
-        ImageType imageType, string folderName = null)
-    {
-        folderName ??= imageType == ImageType.Post ? articleImagesFolder : articleUsersFolder;
-        if (!Directory.Exists($"{_wwwroot}/{imgFolder}/{folderName}"))
-            Directory.CreateDirectory($"{_wwwroot}/{imgFolder}/{folderName}");
+        folderName ??= imageType == ImageType.Post ? ImageFolders.Articles : ImageFolders.Users;
+        var folderPath = ResolveInsideImagesRoot(folderName)
+                         ?? throw new ArgumentException("The folder must be inside the images folder.", nameof(folderName));
+        Directory.CreateDirectory(folderPath);
 
-        string oldFileName = Path.GetFileNameWithoutExtension(imageFile.FileName);
-        string fileExtension = Path.GetExtension(imageFile.FileName);
+        var extension = Path.GetExtension(imageFile.FileName).ToLowerInvariant();
+        var fileName = $"{ToSafeName(name)}_{Guid.NewGuid():N}{extension}";
 
-        name = ReplaceInvalidChars(name);
-
-        DateTime dateTime = DateTime.Now;
-
-        string newFileName = $"{name}_{dateTime.Millisecond}{fileExtension}";
-
-        var path = Path.Combine($"{_wwwroot}/{imgFolder}/{folderName}", newFileName);
-
-        await using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024, useAsync: false);
+        // CreateNew: if a file with this name somehow exists, fail instead of silently overwriting it.
+        await using var stream = new FileStream(Path.Combine(folderPath, fileName), FileMode.CreateNew,
+            FileAccess.Write, FileShare.None, bufferSize: 81920, useAsync: true);
         await imageFile.CopyToAsync(stream);
-        await stream.FlushAsync();
 
-        string message = imageType == ImageType.User 
-            ? $"{newFileName} isimli kullanıcı resmi başarı ile eklenmiştir." 
-            : $"{newFileName} isimli makale resmi başarı ile eklenmiştir";
-
-        return new ImageUploadedDto()
-        {
-            FullName = $"{folderName}/{newFileName}"
-        };
+        return new ImageUploadedDto { FullName = $"{folderName}/{fileName}" };
     }
 
     public void DeleteImage(string imageName)
     {
-        var fileToDelete = Path.Combine($"{_wwwroot}/{imgFolder}/{imageName}");
-        if (File.Exists(fileToDelete))
-            File.Delete(fileToDelete);
+        var path = ResolveInsideImagesRoot(imageName);
+        if (path is not null && File.Exists(path))
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>The absolute path of <paramref name="relativePath"/>, or null if it points outside wwwroot/images.</summary>
+    private string? ResolveInsideImagesRoot(string relativePath)
+    {
+        var fullPath = Path.GetFullPath(Path.Combine(_imagesRoot, relativePath));
+        return fullPath.StartsWith(_imagesRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? fullPath : null;
+    }
+
+    /// <summary>Turkish letters become ASCII, everything except letters, digits and '-' is dropped.</summary>
+    private static string ToSafeName(string? name)
+    {
+        var safe = new StringBuilder();
+        foreach (var original in name ?? string.Empty)
+        {
+            var c = TurkishToAscii.GetValueOrDefault(original, original);
+            if (char.IsAsciiLetterOrDigit(c) || c == '-')
+            {
+                safe.Append(c);
+            }
+        }
+
+        var result = safe.ToString().Trim('-');
+        if (result.Length > MaxNameLength)
+        {
+            result = result[..MaxNameLength].TrimEnd('-');
+        }
+
+        return result.Length > 0 ? result : FallbackName;
     }
 }
