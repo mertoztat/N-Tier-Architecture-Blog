@@ -1,13 +1,12 @@
 using BlogAPI.Core.Services;
 using BlogAPI.Data.Extensions;
+using BlogAPI.Extensions;
 using BlogAPI.Filters;
 using BlogAPI.Middlewares;
 using BlogAPI.Services;
 using BlogAPI.Data.Repositories.Abstractions;
 using BlogAPI.Data.Repositories.Concretes;
-using System.Security.Claims;
 using System.Text;
-using System.Threading.RateLimiting;
 using BlogAPI.Service.Extensions;
 using BlogAPI.Service.Options;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -94,40 +93,8 @@ public class Program
                 .AllowCredentials());
         });
 
-        // Max 5 article creations per minute per user (per IP if somehow unauthenticated).
-        builder.Services.AddRateLimiter(options =>
-        {
-            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddPolicy("ArticleCreate", context => RateLimitPartition.GetFixedWindowLimiter(
-                context.User.FindFirstValue(ClaimTypes.NameIdentifier)
-                    ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 5,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0
-                }));
-            // Detail page: max 5 views per 5 minute per visitor (IP) and article, so refreshing the page
-            // in a loop cannot inflate ViewCount. Reading other articles is not affected.
-            options.AddPolicy("ArticleView", context => RateLimitPartition.GetFixedWindowLimiter(
-                $"{context.Connection.RemoteIpAddress}|{context.Request.RouteValues["id"]}",
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 5,
-                    Window = TimeSpan.FromMinutes(5),
-                    QueueLimit = 0
-                }));
-            options.OnRejected = async (context, token) =>
-            {
-                context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-                await context.HttpContext.Response.WriteAsJsonAsync(new
-                {
-                    title = "Çok fazla istek",
-                    status = 429,
-                    detail = "Çok fazla istek gönderdiniz. Lütfen biraz bekleyip tekrar deneyin."
-                }, token);
-            };
-        });
+        // Per-user / per-IP request limits (see Extensions/RateLimitingExtensions.cs).
+        builder.Services.AddAppRateLimiting();
 
         builder.Services.AddControllers(options =>
         {

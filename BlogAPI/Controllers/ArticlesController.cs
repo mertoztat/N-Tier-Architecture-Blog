@@ -1,4 +1,5 @@
 using BlogAPI.Entity.Dtos.Articles;
+using BlogAPI.Extensions;
 using BlogAPI.Service.Services.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -28,7 +29,7 @@ public class ArticlesController : ControllerBase
 
     // Public, like the list. Every call counts as one view.
     [HttpGet("{id:guid}")]
-    [EnableRateLimiting("ArticleView")]
+    [EnableRateLimiting(RateLimitPolicies.ArticleView)]
     public async Task<IActionResult> GetById(Guid id)
     {
         var article = await _articleService.GetArticleByIdAsync(id);
@@ -37,7 +38,7 @@ public class ArticlesController : ControllerBase
 
     [HttpPost]
     [Authorize]
-    [EnableRateLimiting("ArticleCreate")]
+    [EnableRateLimiting(RateLimitPolicies.ArticleCreate)]
     public async Task<IActionResult> Create([FromForm] ArticleAddDto dto)
     {
         var article = await _articleService.CreateArticleAsync(dto);
