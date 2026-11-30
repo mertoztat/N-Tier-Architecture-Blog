@@ -18,3 +18,6 @@ BlogAPI/appsettings.json
 # Uploaded images
 BlogAPI/wwwroot/images/*
 !BlogAPI/wwwroot/images/.gitkeep
+
+# Docker compose secrets
+.env

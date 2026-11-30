@@ -1,5 +1,7 @@
 # BlogAPI
 
+[![CI](https://github.com/mertoztat/N-Tier-Architecture-Blog/actions/workflows/ci.yml/badge.svg)](https://github.com/mertoztat/N-Tier-Architecture-Blog/actions/workflows/ci.yml)
+
 A blog REST API built with ASP.NET Core 8 in an N-tier architecture: articles with images, categories,
 user management with roles, JWT authentication with refresh tokens, and a test suite.
 
@@ -86,6 +88,27 @@ dotnet run --project BlogAPI --launch-profile https
 
 Swagger UI (Development only): <https://localhost:7253/swagger> (or <http://localhost:5225/swagger> with the `http` profile).
 
+### Run with Docker
+
+`docker compose` starts SQL Server, applies the migrations once, and then starts the API, with no .NET SDK or
+local SQL Server needed:
+
+```bash
+cp .env.example .env      # then set MSSQL_SA_PASSWORD and JWT_KEY
+docker compose up --build
+```
+
+Swagger: <http://localhost:5225/swagger>. The compose file uses `ASPNETCORE_ENVIRONMENT=Development` by default
+(which is what enables Swagger); set it to `Production` in `.env` for anything public.
+
+- Services: `db` (SQL Server 2022, data in the `sqldata` volume), `migrate` (one-shot `dotnet ef database update`,
+  the API starts only after it succeeded) and `api`. Uploaded images are kept in the `article-images` volume.
+- Configuration comes from environment variables (`ConnectionStrings__DefaultConnection`, `Jwt__Key`, ...), so
+  no secret is baked into the image; `appsettings.json` is excluded by `.dockerignore`.
+- The SQL Server port is not published. To connect a SQL client from the host, add `ports: ["1434:1433"]` to `db`.
+- `docker compose down` keeps your data; add `-v` to delete the volumes too.
+- Only the API image: `docker build -t blogapi .` (the migration job is `--target migrate`).
+
 ### Seed data
 
 | Roles | `Superadmin`, `Admin`, `User` |
@@ -155,6 +178,11 @@ Validators, the image helper (it writes real files into a throw-away folder) and
 
 SQLite and SQL Server differ in details such as case sensitivity of `LIKE`/`Contains`, which is why the tests
 do not assert case-insensitive search.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push to `main` and on every pull request: restore, build (Release),
+run all tests, and build the Docker images (nothing is pushed). The tests need no database server or secrets.
 
 ## Known limitations
 

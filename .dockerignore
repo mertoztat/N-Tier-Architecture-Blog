@@ -1,0 +1,26 @@
+# Build output and IDE files
+**/bin/
+**/obj/
+.git/
+.gitignore
+.idea/
+.vs/
+.vscode/
+.DS_Store
+
+# Secrets: never bake them into an image (configuration comes from environment variables)
+**/appsettings.json
+.env
+.env.*
+!.env.example
+
+# Uploaded images stay out of the image (they live in a volume)
+BlogAPI/wwwroot/images/*
+
+# Not needed to build or migrate
+BlogAPI.Tests/
+*.md
+docker-compose*.yml
+Dockerfile
+.dockerignore
+.github/

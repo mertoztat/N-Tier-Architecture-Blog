@@ -1,0 +1,59 @@
+# Local stack: SQL Server + one-shot migrations + the API.
+#   cp .env.example .env     (then edit the secrets)
+#   docker compose up --build
+# Swagger: http://localhost:5225/swagger (ASPNETCORE_ENVIRONMENT=Development, see .env.example)
+
+# Connection string shared by the migration job and the API (the database host is the compose service name).
+x-connection-string: &connection-string Server=db;Database=BlogAPI;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;
+
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64 # the image has no arm64 build; Docker Desktop runs it under emulation on Apple Silicon
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
+    volumes:
+      - sqldata:/var/opt/mssql
+    # The port is not published: the other services reach it as db:1433. To use a SQL client from the host,
+    # add e.g.  ports: ["1434:1433"]
+    healthcheck:
+      test: /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1" -b -o /dev/null
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  migrate:
+    build:
+      context: .
+      target: migrate
+    environment:
+      ConnectionStrings__DefaultConnection: *connection-string
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ConnectionStrings__DefaultConnection: *connection-string
+      Jwt__Key: ${JWT_KEY:?Set JWT_KEY in .env}
+      Jwt__Issuer: BlogAPI
+      Jwt__Audience: BlogAPI.Client
+      Cors__AllowedOrigins__0: http://localhost:5173
+      Cors__AllowedOrigins__1: http://localhost:3000
+    ports:
+      - "${API_PORT:-5225}:8080"
+    volumes:
+      - article-images:/app/wwwroot/images
+    restart: unless-stopped
+
+volumes:
+  sqldata:
+  article-images:
