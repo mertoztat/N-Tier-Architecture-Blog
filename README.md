@@ -69,6 +69,7 @@ On Apple Silicon add `--platform linux/amd64` (runs under emulation; enable Rose
 | `Jwt:AccessTokenMinutes` | Access token lifetime | 15 |
 | `Jwt:RefreshTokenDays` | Refresh token lifetime | 7 |
 | `Cors:AllowedOrigins` | Frontend origins (listed explicitly because the refresh cookie needs credentials) | `localhost:5173`, `localhost:3000` |
+| `ForwardedHeaders:Enabled` | Trust `X-Forwarded-For` / `-Proto` from a reverse proxy so rate limits see the visitor's IP (see [Behind a proxy](#behind-a-reverse-proxy)) | `false` |
 
 ### Create the database
 
@@ -165,6 +166,16 @@ List endpoints answer with `{ items, page, pageSize, totalCount, totalPages }`.
   with a `Retry-After` header.
 - **Errors** are `ProblemDetails` JSON with Turkish messages; validation errors list the fields in `errors`.
 
+### Behind a reverse proxy
+
+The rate limits count per client IP. Behind a reverse proxy or load balancer every request seems to come from the
+proxy, so all visitors would share one limit. Set `ForwardedHeaders:Enabled=true` (environment variable
+`ForwardedHeaders__Enabled=true`) to use the address in `X-Forwarded-For` instead.
+
+It is **off by default on purpose**: that header is sent by the client, so enabling it while the API is reachable
+directly lets anyone fake their IP and dodge the limits. Turn it on only when every request goes through your
+own proxy. Only the entry added by the nearest proxy is trusted (`ForwardedHeaders:ForwardLimit`, default 1).
+
 ## Tests
 
 ```bash
@@ -186,7 +197,6 @@ run all tests, and build the Docker images (nothing is pushed). The tests need n
 
 ## Known limitations
 
-- Rate limit counters live in memory: they reset on restart and are not shared between servers. Behind a
-  proxy or load balancer, configure forwarded headers so the client IP is the visitor's, not the proxy's.
+- Rate limit counters live in memory: they reset on restart and are not shared between servers.
 - Uploaded images are stored on the local disk; a deployment needs a persistent volume or object storage.
 - No password reset and no e-mail confirmation; a user's e-mail cannot be changed.

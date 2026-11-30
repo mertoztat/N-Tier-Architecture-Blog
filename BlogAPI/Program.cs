@@ -95,6 +95,8 @@ public class Program
 
         // Per-user / per-IP request limits (see Extensions/RateLimitingExtensions.cs).
         builder.Services.AddAppRateLimiting();
+        // Real client IP behind a reverse proxy; opt-in (see Extensions/ForwardedHeadersExtensions.cs).
+        builder.Services.AddAppForwardedHeaders(builder.Configuration);
 
         builder.Services.AddControllers(options =>
         {
@@ -130,6 +132,8 @@ public class Program
         });
   
         var app = builder.Build();
+
+        app.UseAppForwardedHeaders();
 
         app.UseExceptionHandler();
 
